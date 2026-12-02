@@ -29,7 +29,7 @@ env:
 
 jobs:
   inject:
-    runs-on: macos-latest
+    runs-on: macos-15
     permissions:
       contents: write
     steps:
@@ -50,7 +50,6 @@ jobs:
           if [[ "$file_type" != "application/x-ios-app" && "$file_type" != "application/zip" ]]; then
             echo "::error::Not a valid IPA: $file_type"; exit 1
           fi
-
       - name: Download .deb
         run: |
           wget "${{ inputs.tweak_url }}" --no-verbose -O ${{ github.workspace }}/eevee.deb
@@ -58,7 +57,6 @@ jobs:
           if [[ "$file_type" != "application/vnd.debian.binary-package" ]]; then
             echo "::error::Not a valid .deb: $file_type"; exit 1
           fi
-
       - name: Setup Theos (only needed for zxPluginsInject build)
         uses: actions/checkout@v4
         with:
@@ -77,34 +75,28 @@ jobs:
           sudo curl -fsSL "https://github.com/asdfzxcvbn/ipapatch/releases/latest/download/ipapatch.${SUFFIX}" \
               -o /usr/local/bin/ipapatch
           sudo chmod +x /usr/local/bin/ipapatch
-
       - name: Build zxPluginsInject.dylib
         run: |
           chmod +x Tools/build-zxpi.sh
           Tools/build-zxpi.sh
-
       - name: Inject deb into IPA (cyan)
         run: |
           mkdir -p Outputs/IPAS
           DEB_EXTRACT="$RUNNER_TEMP/deb-extract"; mkdir -p "$DEB_EXTRACT"
           dpkg-deb -R ${{ github.workspace }}/eevee.deb "$DEB_EXTRACT"
-
           DYLIB_SRC=$(find "$DEB_EXTRACT" -name 'EeveeSpotify.dylib' | head -1)
           BUNDLE_SRC=$(find "$DEB_EXTRACT" -type d -name 'EeveeSpotify.bundle' | head -1)
           FRAMEWORK_SRC=$(find "$DEB_EXTRACT" -type d -name 'EeveeSwiftProtobuf.framework' | head -1)
-
           SPOT_VERSION=$(unzip -p ${{ github.workspace }}/spotify.ipa 'Payload/Spotify.app/Info.plist' \
+
               | plutil -extract CFBundleShortVersionString raw - 2>/dev/null || echo "unknown")
           OUT="Outputs/IPAS/EeveeSpotify-${SPOT_VERSION}.ipa"
-
           INJECT=("$DYLIB_SRC")
           [ -n "$FRAMEWORK_SRC" ] && INJECT+=("$FRAMEWORK_SRC")
           [ -n "$BUNDLE_SRC" ]    && INJECT+=("$BUNDLE_SRC")
-
           cyan -i ${{ github.workspace }}/spotify.ipa -o "$OUT" \
                -f "${INJECT[@]}" -c 9 -m 15.0 -du
           echo "OUT_IPA=$OUT" >> $GITHUB_ENV
-
       - name: Fetch OpeninSafariSpotify extension (.appex)
         run: |
           # "OpeninSafariSpotify" is commonly distributed as OpenSpotifySafariExtension.appex
@@ -115,7 +107,6 @@ jobs:
           EXT_SRC="$EXT_DIR/OpenSpotifySafariExtension.appex"
           [ -e "$EXT_SRC" ] || { echo "OpenSpotifySafariExtension.appex not found in repo" >&2; exit 1; }
           echo "OPENSPOTIFY_APPEX=$EXT_SRC" >> $GITHUB_ENV
-
       - name: Inject OpeninSafariSpotify into base IPA & strip Watch app
         run: |
           cd "$(dirname "$OUT_IPA")"
@@ -135,7 +126,6 @@ jobs:
           
           zip -qry "$(basename "$OUT_IPA")" Payload
           rm -rf Payload
-
       - name: Create Patched Duplicate & LC-inject zxPluginsInject
         run: |
           PATCHED_OUT="${OUT_IPA%.ipa}-patched.ipa"
@@ -143,12 +133,10 @@ jobs:
           ipapatch --input "$PATCHED_OUT" --inplace --noconfirm \
                    --dylib packages/zxPluginsInject.dylib
           echo "PATCHED_IPA=$PATCHED_OUT" >> $GITHUB_ENV
-
       - name: Stage alternate app icons
         run: |
           chmod +x Tools/alt-icons.sh
           Tools/alt-icons.sh "$OUT_IPA"
-
       - name: Upload IPA artifact
         if: ${{ inputs.upload_method == 'artifacts' || inputs.upload_method == 'both' }}
         uses: actions/upload-artifact@v4
